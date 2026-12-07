@@ -145,6 +145,17 @@ class Announced(unittest.TestCase):
         self.assertEqual(found, [inst])
         self.assertEqual(services, [])  # browse() needs an address to offer a service, announced() doesn't
 
+    def test_announcements_carry_the_text_record_and_the_addresses(self):
+        r = Responder(full_answer())
+        r.start()
+        try:
+            (a,) = mdns.announcements(["_remotepairing._tcp"], timeout=1.5, dest=r.addr, local=["127.0.0.1"])
+        finally:
+            r.close()
+        self.assertEqual(a["instance"], INSTANCE)
+        self.assertEqual(a["txt"], {"identifier": "ID-1", "authTag": "TAG-1"})
+        self.assertIn("192.168.1.50", a["addrs"])
+
 
 if __name__ == "__main__":
     unittest.main()

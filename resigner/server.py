@@ -112,7 +112,10 @@ class App:
         self.health.scan()
 
     def diagnose(self, data):
-        return devices.diagnose()
+        ip = str(data.get("ip") or "").strip()
+        if ip and not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
+            raise ValueError("that isn't an IPv4 address")
+        return devices.diagnose(ip or None)
 
     def add_device(self, data):
         d = self.health.visible(str(data["udid"]))

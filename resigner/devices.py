@@ -96,14 +96,19 @@ def usbmuxd_answers():
 WIFI_SERVICE = "_apple-mobdev2._tcp"
 
 
-def wifi_announcements(timeout=4.0):
+def wifi_announcements(timeout=4.0, ip=None):
     """The iPhones and iPads that announce themselves on this network for Wi-Fi connections, by the Wi-Fi address that
-    is the start of the name they announce under. Only a device that is awake and has Wi-Fi connections switched on
-    does that, and netmuxd can only find the ones whose address it knows from the pairing record."""
+    is the start of the name they announce under, with the address they can be reached on and how their text record
+    identifies them (newer iOS adds an identifier and authentication tags that netmuxd checks against the pairing).
+    Only a device that is awake and has Wi-Fi connections switched on does that. With `ip`, that one address is asked
+    directly instead of the whole network, which shows whether a device answers when the network passes no multicast."""
     out = []
-    for inst in mdns.announced([WIFI_SERVICE], timeout):
-        label = inst.split("._apple-mobdev2")[0]
-        out.append({"mac": label.split("@")[0].lower(), "instance": label})
+    for a in mdns.announcements([WIFI_SERVICE], timeout, dest=(ip, mdns.MDNS_ADDR[1]) if ip else None):
+        label = a["instance"].split("._apple-mobdev2")[0]
+        tags = [k for k in a["txt"] if k.startswith("authTag")]
+        out.append({"mac": label.split("@")[0].lower(), "instance": label,
+                    "ip": next((x for x in a["addrs"] if ":" not in x), None),
+                    "identifier": a["txt"].get("identifier"), "auth_tags": len(tags)})
     return out
 
 
@@ -116,10 +121,10 @@ def pair_record_mac(udid):
         return None
 
 
-def diagnose():
+def diagnose(ip=None):
     """Why a device might show as away: is the USB service answering, who announces itself on the Wi-Fi, and does the
     announcement of each registered device match the Wi-Fi address in its pairing record."""
-    heard = wifi_announcements()
+    heard = wifi_announcements(ip=ip)
     macs = {h["mac"] for h in heard}
     devices = []
     for udid in store.device_ids():

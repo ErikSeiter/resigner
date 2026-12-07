@@ -234,3 +234,14 @@ def announced(types, timeout=3.0, dest=None, local=None):
     """The instance names announced for these service types, also when no address was heard with them."""
     answers, names = _collect(types, timeout, dest, local)
     return [inst for name in names for inst in answers.instances(name)]
+
+
+def announcements(types, timeout=3.0, dest=None, local=None):
+    """Like announced(), with what was heard about each one: its text record and the addresses of its host."""
+    answers, names = _collect(types, timeout, dest, local)
+    out = []
+    for name in names:
+        for inst in answers.instances(name):
+            host = answers.srv.get(inst.lower(), ("", 0))[0]
+            out.append({"instance": inst, "txt": answers.txt.get(inst.lower(), {}), "addrs": answers.addr.get(host, [])})
+    return out

@@ -215,13 +215,26 @@ class WhyAway(Fresh):
         (Path(self.lockdown.name) / f"{udid}.plist").write_bytes(plistlib.dumps({"WiFiMACAddress": mac} if mac else {}))
 
     def announce(self, *macs):
-        names = [f"{m}@fe80::1-supportsRP-24._apple-mobdev2._tcp.local" for m in macs]
-        return mock.patch.object(devices.mdns, "announced", return_value=names)
+        heard = [{"instance": f"{m}@fe80::1-supportsRP-24._apple-mobdev2._tcp.local", "txt": txt, "addrs": addrs}
+                 for m, txt, addrs in ((m if isinstance(m, tuple) else (m, {}, [])) for m in macs)]
+        return mock.patch.object(devices.mdns, "announcements", return_value=heard)
 
     def test_the_wifi_address_is_taken_from_the_name_a_device_announces_under(self):
         with self.announce(self.PHONE_MAC.upper()):
-            self.assertEqual(devices.wifi_announcements(),
-                             [{"mac": self.PHONE_MAC, "instance": f"{self.PHONE_MAC.upper()}@fe80::1-supportsRP-24"}])
+            (a,) = devices.wifi_announcements()
+        self.assertEqual((a["mac"], a["instance"]), (self.PHONE_MAC, f"{self.PHONE_MAC.upper()}@fe80::1-supportsRP-24"))
+
+    def test_it_reports_the_address_and_what_the_text_record_says(self):
+        txt = {"identifier": "ID-9", "authTag": "a", "authTag#1": "b", "other": "x"}
+        with self.announce((self.PAD_MAC, txt, ["fe80::1", "192.168.1.42"])):
+            (a,) = devices.wifi_announcements()
+        self.assertEqual((a["ip"], a["identifier"], a["auth_tags"]), ("192.168.1.42", "ID-9", 2))
+
+    def test_one_address_can_be_asked_directly(self):
+        with mock.patch.object(devices.mdns, "announcements", return_value=[]) as ask:
+            devices.wifi_announcements(ip="192.168.1.42")
+            devices.wifi_announcements()
+        self.assertEqual([c.kwargs["dest"] for c in ask.call_args_list], [("192.168.1.42", 5353), None])
 
     def test_it_says_which_registered_device_is_announcing_and_which_is_silent(self):
         self.device(UDID, "iPhone")
@@ -257,3 +270,11 @@ class WhyAway(Fresh):
         with self.announce(), mock.patch.object(devices, "usbmuxd_answers", return_value=False):
             report = api.routes()["/api/devices/diagnose"]({})
         self.assertEqual((report["usb_service"], report["announcing"], report["devices"]), (False, [], []))
+
+    def test_an_address_to_ask_must_be_an_ipv4_address(self):
+        api = App(Jobs(on_done=lambda: None), QuietHealth(), None)
+        with self.announce(), mock.patch.object(devices, "usbmuxd_answers", return_value=True):
+            api.routes()["/api/devices/diagnose"]({"ip": "192.168.1.42"})
+            for bad in ("not-an-ip", "1.2.3", "192.168.1.42; rm -rf /"):
+                with self.subTest(ip=bad), self.assertRaises(ValueError):
+                    api.routes()["/api/devices/diagnose"]({"ip": bad})
