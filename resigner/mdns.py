@@ -189,10 +189,7 @@ def _sockets(local):
     return socks
 
 
-def browse(types, timeout=3.0, dest=None, local=None):
-    """Looks for services of these types (like "_remotepairing._tcp") and returns what was found.
-
-    `dest` and `local` are for tests: where the questions go and which local addresses they leave from."""
+def _collect(types, timeout, dest, local):
     dest = dest or MDNS_ADDR
     names = [t.rstrip(".") + ".local" for t in types]
     socks = _sockets(interfaces() if local is None else local)
@@ -222,4 +219,18 @@ def browse(types, timeout=3.0, dest=None, local=None):
     finally:
         for s in socks:
             s.close()
+    return answers, names
+
+
+def browse(types, timeout=3.0, dest=None, local=None):
+    """Looks for services of these types (like "_remotepairing._tcp") and returns what was found.
+
+    `dest` and `local` are for tests: where the questions go and which local addresses they leave from."""
+    answers, names = _collect(types, timeout, dest, local)
     return [item for name in names for item in answers.services(name)]
+
+
+def announced(types, timeout=3.0, dest=None, local=None):
+    """The instance names announced for these service types, also when no address was heard with them."""
+    answers, names = _collect(types, timeout, dest, local)
+    return [inst for name in names for inst in answers.instances(name)]

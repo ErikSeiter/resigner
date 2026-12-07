@@ -1,4 +1,7 @@
+import plistlib
 import subprocess
+import tempfile
+from pathlib import Path
 from unittest import mock
 
 from resigner import config, devices, pairing
@@ -195,3 +198,62 @@ class RenewEarly(Fresh):
 
     def test_the_state_tells_the_page_how_far_it_may_go(self):
         self.assertEqual(self.api.state()["config"]["max_renew_days"], config.MAX_RENEW_BEFORE_DAYS)
+
+
+class WhyAway(Fresh):
+    PHONE_MAC, PAD_MAC = "aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"
+
+    def setUp(self):
+        super().setUp()
+        self.lockdown = tempfile.TemporaryDirectory()
+        patcher = mock.patch.object(devices, "LOCKDOWN_DIR", self.lockdown.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.lockdown.cleanup)
+
+    def record(self, udid, mac):
+        (Path(self.lockdown.name) / f"{udid}.plist").write_bytes(plistlib.dumps({"WiFiMACAddress": mac} if mac else {}))
+
+    def announce(self, *macs):
+        names = [f"{m}@fe80::1-supportsRP-24._apple-mobdev2._tcp.local" for m in macs]
+        return mock.patch.object(devices.mdns, "announced", return_value=names)
+
+    def test_the_wifi_address_is_taken_from_the_name_a_device_announces_under(self):
+        with self.announce(self.PHONE_MAC.upper()):
+            self.assertEqual(devices.wifi_announcements(),
+                             [{"mac": self.PHONE_MAC, "instance": f"{self.PHONE_MAC.upper()}@fe80::1-supportsRP-24"}])
+
+    def test_it_says_which_registered_device_is_announcing_and_which_is_silent(self):
+        self.device(UDID, "iPhone")
+        self.device("00008142-001105C62180C01C", "iPad")
+        self.record(UDID, self.PHONE_MAC)
+        self.record("00008142-001105C62180C01C", self.PAD_MAC)
+        with self.announce(self.PHONE_MAC), mock.patch.object(devices, "usbmuxd_answers", return_value=True):
+            report = devices.diagnose()
+        self.assertTrue(report["usb_service"])
+        self.assertEqual({d["name"]: d["announcing"] for d in report["devices"]}, {"iPhone": True, "iPad": False})
+        self.assertEqual([a["mac"] for a in report["announcing"]], [self.PHONE_MAC])
+
+    def test_a_pairing_record_without_a_wifi_address_is_reported_as_such(self):
+        self.device(UDID, "iPad")
+        self.record(UDID, None)
+        with self.announce(self.PAD_MAC), mock.patch.object(devices, "usbmuxd_answers", return_value=True):
+            (d,) = devices.diagnose()["devices"]
+        self.assertEqual((d["pair_record_mac"], d["announcing"]), (None, False))
+
+    def test_a_missing_or_broken_record_is_not_an_error(self):
+        self.device(UDID, "iPad")
+        self.assertIsNone(devices.pair_record_mac(UDID))
+        (Path(self.lockdown.name) / f"{UDID}.plist").write_bytes(b"not a plist")
+        self.assertIsNone(devices.pair_record_mac(UDID))
+
+    def test_apple_tvs_are_left_out(self):
+        self.tv()
+        with self.announce(), mock.patch.object(devices, "usbmuxd_answers", return_value=True):
+            self.assertEqual(devices.diagnose()["devices"], [])
+
+    def test_the_page_can_ask_for_it(self):
+        api = App(Jobs(on_done=lambda: None), QuietHealth(), None)
+        with self.announce(), mock.patch.object(devices, "usbmuxd_answers", return_value=False):
+            report = api.routes()["/api/devices/diagnose"]({})
+        self.assertEqual((report["usb_service"], report["announcing"], report["devices"]), (False, [], []))

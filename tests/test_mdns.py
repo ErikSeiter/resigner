@@ -132,5 +132,19 @@ class Browse(unittest.TestCase):
             r.close()
 
 
+class Announced(unittest.TestCase):
+    def test_a_device_without_an_address_in_the_answer_is_still_listed(self):
+        service, inst = "_apple-mobdev2._tcp.local", "aa:bb:cc:00:00:02@fe80::1-supportsRP-24._apple-mobdev2._tcp.local"
+        r = Responder(response([rr(service, mdns.TYPE_PTR, name(inst))]))
+        r.start()
+        try:
+            found = mdns.announced(["_apple-mobdev2._tcp"], timeout=1.5, dest=r.addr, local=["127.0.0.1"])
+            services = mdns.browse(["_apple-mobdev2._tcp"], timeout=0.6, dest=r.addr, local=["127.0.0.1"])
+        finally:
+            r.close()
+        self.assertEqual(found, [inst])
+        self.assertEqual(services, [])  # browse() needs an address to offer a service, announced() doesn't
+
+
 if __name__ == "__main__":
     unittest.main()

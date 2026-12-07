@@ -6,7 +6,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import accounts, anisette, appletv, auth, config, download, ipa, pairing, store
+from . import accounts, anisette, appletv, auth, config, devices, download, ipa, pairing, store
 from .config import LIFETIME_DAYS, MAX_RENEW_BEFORE_DAYS, MUX, PENDING_IPA, STATE
 from .jobs import redact, run_capture, run_pty
 from .watcher import configured
@@ -110,6 +110,9 @@ class App:
 
     def scan(self, data):
         self.health.scan()
+
+    def diagnose(self, data):
+        return devices.diagnose()
 
     def add_device(self, data):
         d = self.health.visible(str(data["udid"]))
@@ -290,6 +293,7 @@ class App:
     def routes(self):
         return {
             "/api/devices/scan": self.scan,
+            "/api/devices/diagnose": self.diagnose,
             "/api/device/add": self.add_device,
             "/api/device/remove": self.remove_device,
             "/api/app/devices": self.set_app_devices,

@@ -1,4 +1,5 @@
 import os
+import plistlib
 import signal
 import socket
 import subprocess
@@ -8,7 +9,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import anisette, appletv, store
+from . import anisette, appletv, mdns, store
 from .config import ANISETTE, LOCKDOWN_DIR, USB_MUX
 from .log import log
 
@@ -90,6 +91,44 @@ def usbmuxd_answers():
     except (OSError, subprocess.TimeoutExpired):
         return False
     return r.returncode == 0 and "ERROR" not in r.stdout + r.stderr
+
+
+WIFI_SERVICE = "_apple-mobdev2._tcp"
+
+
+def wifi_announcements(timeout=4.0):
+    """The iPhones and iPads that announce themselves on this network for Wi-Fi connections, by the Wi-Fi address that
+    is the start of the name they announce under. Only a device that is awake and has Wi-Fi connections switched on
+    does that, and netmuxd can only find the ones whose address it knows from the pairing record."""
+    out = []
+    for inst in mdns.announced([WIFI_SERVICE], timeout):
+        label = inst.split("._apple-mobdev2")[0]
+        out.append({"mac": label.split("@")[0].lower(), "instance": label})
+    return out
+
+
+def pair_record_mac(udid):
+    """The Wi-Fi address kept in the pairing record of a device, or None when there is no record or no address."""
+    try:
+        with open(os.path.join(LOCKDOWN_DIR, f"{udid}.plist"), "rb") as f:
+            return str(plistlib.load(f).get("WiFiMACAddress") or "").lower() or None
+    except (OSError, ValueError):
+        return None
+
+
+def diagnose():
+    """Why a device might show as away: is the USB service answering, who announces itself on the Wi-Fi, and does the
+    announcement of each registered device match the Wi-Fi address in its pairing record."""
+    heard = wifi_announcements()
+    macs = {h["mac"] for h in heard}
+    devices = []
+    for udid in store.device_ids():
+        if store.device_kind(udid) != "ios":
+            continue
+        mac = pair_record_mac(udid)
+        devices.append({"udid": udid, "name": store.device_name(udid), "pair_record_mac": mac,
+                        "announcing": bool(mac and mac in macs)})
+    return {"usb_service": usbmuxd_answers(), "announcing": heard, "devices": devices}
 
 
 def _mux_reachable():
