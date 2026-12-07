@@ -19,6 +19,8 @@ set -a; . "$CONFIG"; set +a
 unset APPLE_ID APPLE_PASSWORD
 ACCOUNTS_DIR="$DATA_DIR/accounts"
 : "${RENEW_BEFORE_DAYS:=2}"
+# a freshly signed app has 6 whole days left, so a threshold of 6 or more would re-sign it on every run
+(( RENEW_BEFORE_DAYS > 5 )) && RENEW_BEFORE_DAYS=5
 : "${ANISETTE_SERVER:=https://new.ani.sidestore.io}"
 
 FORCE=0; RECHECK=0; APP=""; DEVICE=""

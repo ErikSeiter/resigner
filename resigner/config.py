@@ -20,6 +20,9 @@ ANISETTE = os.environ.get("ANISETTE_SERVER", "https://new.ani.sidestore.io")
 USB_MUX = "/var/run/usbmuxd"
 LOCKDOWN_DIR = "/var/lib/lockdown"
 LIFETIME_DAYS = 7
+# A signature is 'due' once its whole days left are <= the threshold. A freshly signed app has LIFETIME_DAYS - 1 whole days
+# left, so anything above LIFETIME_DAYS - 2 would make every app due again right after it was signed.
+MAX_RENEW_BEFORE_DAYS = LIFETIME_DAYS - 2
 
 KEYS = ["APPLE_ID", "APPLE_PASSWORD", "RENEW_BEFORE_DAYS", "AUTO_CHECK"]
 DEFAULTS = {"RENEW_BEFORE_DAYS": "2", "AUTO_CHECK": "1"}
@@ -66,4 +69,4 @@ def update(values):
 
 
 def renew_before_days(cfg=None):
-    return int((cfg or read())["RENEW_BEFORE_DAYS"] or 2)
+    return max(1, min(int((cfg or read())["RENEW_BEFORE_DAYS"] or 2), MAX_RENEW_BEFORE_DAYS))

@@ -7,7 +7,7 @@ import urllib.parse
 from pathlib import Path
 
 from . import accounts, anisette, appletv, auth, config, download, ipa, pairing, store
-from .config import LIFETIME_DAYS, MUX, PENDING_IPA, STATE
+from .config import LIFETIME_DAYS, MAX_RENEW_BEFORE_DAYS, MUX, PENDING_IPA, STATE
 from .jobs import redact, run_capture, run_pty
 from .watcher import configured
 
@@ -66,7 +66,7 @@ class App:
             "mode": MUX,
             "now": int(time.time()),
             "configured": configured(cfg),
-            "config": {"renew_before_days": config.renew_before_days(cfg), "lifetime_days": LIFETIME_DAYS,
+            "config": {"renew_before_days": config.renew_before_days(cfg), "lifetime_days": LIFETIME_DAYS, "max_renew_days": MAX_RENEW_BEFORE_DAYS,
                        "auto_check": cfg["AUTO_CHECK"] == "1"},
             "accounts": [accounts.view(a) for a in accounts.ids()],
             "groups": [{"id": g, "name": store.group_name(g), "devices": store.group_devices(g)}
@@ -228,8 +228,8 @@ class App:
             values["AUTO_CHECK"] = "1" if data["auto_check"] else "0"
         if "renew_before_days" in data:
             days = int(data["renew_before_days"])
-            if not 1 <= days <= 6:
-                raise ValueError("pick between 1 and 6 days")
+            if not 1 <= days <= MAX_RENEW_BEFORE_DAYS:
+                raise ValueError(f"pick between 1 and {MAX_RENEW_BEFORE_DAYS} days")
             values["RENEW_BEFORE_DAYS"] = days
         config.update(values)
 

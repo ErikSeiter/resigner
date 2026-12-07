@@ -88,6 +88,15 @@ class RefreshTV(Fresh):
         self.assertEqual(self.run_script(app).returncode, 0)
         self.assertEqual(self.calls(), [])
 
+    def test_a_too_high_threshold_does_not_make_a_fresh_signature_due_again(self):
+        """A freshly signed app has 6 whole days left; a saved threshold of 6 must not re-sign it on every run."""
+        config.update({"RENEW_BEFORE_DAYS": 6})
+        app = self.app("com.example.tv", "TVApp", platform="tvos")
+        self.state(app).mkdir(parents=True)
+        (self.state(app) / "expiry").write_text(f"{int(time.time()) + 7 * 86400 - 600}\n")
+        self.assertEqual(self.run_script(app).returncode, 0)
+        self.assertEqual(self.calls(), [])
+
     def test_an_expiring_signature_is_renewed_in_the_background(self):
         app = self.app("com.example.tv", "TVApp", platform="tvos")
         self.state(app).mkdir(parents=True)

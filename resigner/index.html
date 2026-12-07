@@ -587,7 +587,7 @@ function settingsView() {
     <div class="list">
       <div class="cell ind">${tile("var(--green)", "flash")}<span class="k">Automatic</span>${sw("auto2", c.auto_check)}</div>
       <div class="cell ind">${tile("var(--orange)", "time-outline")}<label for="rb" class="k">Re-sign Early</label>
-        <select class="fi" id="rb">${[1,2,3,4,5,6].map(d => `<option value="${d}" ${d === c.renew_before_days ? "selected" : ""}>${d} day${d > 1 ? "s" : ""}</option>`).join("")}</select>
+        <select class="fi" id="rb">${Array.from({length: c.max_renew_days || 5}, (_, i) => i + 1).map(d => `<option value="${d}" ${d === c.renew_before_days ? "selected" : ""}>${d} day${d > 1 ? "s" : ""}</option>`).join("")}</select>
         <span class="chev">${ic("chevron-forward", 16)}</span></div>
     </div>
   </div>`;

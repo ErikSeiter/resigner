@@ -15,6 +15,7 @@ def main():
     store.migrate_platforms()
     muxers = Muxers() if MUX == "builtin" else None
     health = Health()
+    health.muxers = muxers
     jobs = Jobs(on_done=health.scan_async)
     watcher = Watcher(jobs, health)
     health.on_arrival = watcher.poke

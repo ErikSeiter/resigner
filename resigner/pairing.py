@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import time
 
@@ -6,6 +7,7 @@ from . import lockdown, store
 from .config import USB_MUX
 
 USB_TIMEOUT = 300
+UDID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40}")
 TRUST_TIMEOUT = 180
 
 
@@ -15,14 +17,24 @@ def _sh(*argv):
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
-def _wait_for_usb(job):
+def _wait_for_usb(job, muxers=None):
     deadline = time.time() + USB_TIMEOUT
+    broken, restarted = False, False
     while not job.cancelled and time.time() < deadline:
-        out = _sh("idevice_id", "-l")[1].split()
-        if out:
-            return out[0]
+        out = _sh("idevice_id", "-l")[1]
+        if "ERROR" in out:  # the USB service isn't answering: libimobiledevice prints an error instead of a list
+            broken = True
+            if muxers and not restarted:
+                job.say("The USB service isn't answering. Restarting it…")
+                muxers.restart_usb()
+                restarted = True
+        else:
+            found = UDID.findall(out)
+            if found:
+                return found[0]
         time.sleep(2)
-    raise RuntimeError("no device showed up on USB")
+    raise RuntimeError("the USB service isn't answering (restart the project)" if broken
+                       else "no device showed up on USB")
 
 
 def _pair(job, udid):
@@ -41,7 +53,7 @@ def _pair(job, udid):
 
 def pair(job, muxers):
     job.say("Plug the device into this machine with a cable and unlock it.")
-    udid = _wait_for_usb(job)
+    udid = _wait_for_usb(job, muxers)
     job.say(f"Found {udid}.")
     _pair(job, udid)
     job.say("✓ Paired.")

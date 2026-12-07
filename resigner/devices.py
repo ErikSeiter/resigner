@@ -13,6 +13,8 @@ from .config import ANISETTE, LOCKDOWN_DIR, USB_MUX
 from .log import log
 
 SCAN_INTERVAL = 60
+USB_DOWN_RESTART = 90      # seconds the USB service may stay silent before it is restarted
+USB_RESTART_COOLDOWN = 600  # and the least time between two such restarts
 
 
 class Muxers:
@@ -38,6 +40,12 @@ class Muxers:
         with self.lock:
             log("starting", name)
             self.procs[name] = subprocess.Popen(self.CMDS[name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def restart_usb(self):
+        """usbmuxd, then netmuxd, which sits in front of it."""
+        self.restart("usbmuxd")
+        time.sleep(2)
+        self.restart("netmuxd")
 
     def restart(self, name):
         with self.lock:
@@ -71,6 +79,17 @@ def run_group(argv, timeout):
         p.communicate()
         log(f"{argv[0]}: killed after {timeout}s")
         return ""
+
+
+def usbmuxd_answers():
+    """False when the USB service doesn't answer. libimobiledevice then prints 'ERROR: Unable to retrieve device list!'
+    instead of a device list, and no device on the cable can be seen until usbmuxd is restarted."""
+    env = {k: v for k, v in os.environ.items() if k != "USBMUXD_SOCKET_ADDRESS"}  # the real socket, not netmuxd
+    try:
+        r = subprocess.run(["idevice_id", "-l"], env=env, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and "ERROR" not in r.stdout + r.stderr
 
 
 def _mux_reachable():
@@ -114,6 +133,24 @@ class Health:
         self.muxer = False
         self.scanning = False
         self.on_arrival = lambda udid: None
+        self.muxers = None            # set when Resigner runs the muxers itself
+        self.usb_down_since = None
+        self.last_usb_restart = 0
+
+    def check_usb(self):
+        """Restart a USB service that has stopped answering, so a device on the cable is seen again."""
+        if not self.muxers:
+            return
+        now = time.time()
+        if usbmuxd_answers():
+            self.usb_down_since = None
+            return
+        if self.usb_down_since is None:
+            self.usb_down_since = now
+        if now - self.usb_down_since >= USB_DOWN_RESTART and now - self.last_usb_restart >= USB_RESTART_COOLDOWN:
+            log("the USB service isn't answering, restarting it")
+            self.last_usb_restart, self.usb_down_since = now, None
+            self.muxers.restart_usb()
 
     def scan(self):
         with self.lock:
@@ -121,6 +158,7 @@ class Health:
                 return
             self.scanning = True
         try:
+            self.check_usb()
             muxer, anisette = _mux_reachable(), _anisette_up()
             devices = _probe() if muxer else []
             try:
