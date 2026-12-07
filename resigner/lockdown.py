@@ -92,9 +92,16 @@ class Lockdown:
         return plistlib.loads(_recv_exact(self.sock, struct.unpack(">I", _recv_exact(self.sock, 4))[0]))
 
     def get(self, domain, key):
-        r = self._call({"Request": "GetValue", "Domain": domain, "Key": key})
+        r = self._call(dict({"Request": "GetValue", "Key": key}, **({"Domain": domain} if domain else {})))
         if r.get("Error") == "MissingValue":
             return None
+        if "Error" in r:
+            raise RuntimeError(r["Error"])
+        return r.get("Value")
+
+    def get_all(self, domain=None):
+        """Every value of a domain, or of the device's general domain when none is given."""
+        r = self._call(dict({"Request": "GetValue"}, **({"Domain": domain} if domain else {})))
         if "Error" in r:
             raise RuntimeError(r["Error"])
         return r.get("Value")

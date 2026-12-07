@@ -210,9 +210,10 @@ class WhyAway(Fresh):
     def setUp(self):
         super().setUp()
         self.lockdown = tempfile.TemporaryDirectory()
-        patcher = mock.patch.object(devices, "LOCKDOWN_DIR", self.lockdown.name)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(devices, "LOCKDOWN_DIR", self.lockdown.name),
+                        mock.patch.object(devices, "wireless_settings", return_value={"unavailable": []})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.addCleanup(self.lockdown.cleanup)
 
     def record(self, udid, mac, host_id=None):
@@ -353,15 +354,62 @@ class LockdownOnWifi(Fresh):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
         s.close()
-        self.assertEqual(self.probe(port), {"port_open": False, "answers": None})
+        self.assertEqual(self.probe(port), {"port_open": False, "answers": None, "why": "refused"})
 
     def test_a_port_that_opens_and_hangs_up_without_an_answer_counts_as_not_answering(self):
-        self.assertEqual(self.probe(self.serve(b"")), {"port_open": False, "answers": None})
+        result = self.probe(self.serve(b""))
+        self.assertFalse(result["port_open"])
+        self.assertTrue(result["why"].startswith("no answer"))
+
+    def test_a_silent_address_is_told_apart_from_a_refusing_one(self):
+        with mock.patch.object(devices.socket, "create_connection", side_effect=socket.timeout):
+            self.assertEqual(devices.lockdown_probe("192.168.1.204")["why"], "timed out")
 
     def test_it_is_part_of_the_report_only_when_an_address_was_given(self):
         with mock.patch.object(devices.mdns, "announcements", return_value=[]), \
                 mock.patch.object(devices, "usbmuxd_answers", return_value=True), \
-                mock.patch.object(devices, "lockdown_probe", return_value={"port_open": False, "answers": None}) as probe:
+                mock.patch.object(devices, "lockdown_probe", return_value={"port_open": False, "answers": None, "why": "refused"}) as probe:
             self.assertNotIn("lockdown_service", devices.diagnose())
-            self.assertEqual(devices.diagnose("192.168.1.204")["lockdown_service"], {"port_open": False, "answers": None})
+            self.assertEqual(devices.diagnose("192.168.1.204")["lockdown_service"]["why"], "refused")
         probe.assert_called_once_with("192.168.1.204")
+
+
+class AskTheDevice(Fresh):
+    class FakeLockdown:
+        closed = False
+
+        def __init__(self, udid, mux):
+            self.mux = mux
+
+        def get_all(self, domain=None):
+            return {"EnableWiFiConnections": True, "Blob": b"xyz", "Nested": {"when": 1}}
+
+        def get(self, domain, key):
+            return {"WiFiAddress": "44:09:da:76:49:18", "ProductVersion": "27.2"}[key]
+
+        def close(self):
+            AskTheDevice.FakeLockdown.closed = True
+
+    def test_what_the_device_says_is_reported_without_raw_blobs(self):
+        with mock.patch.object(devices.lockdown, "Lockdown", self.FakeLockdown):
+            info = devices.wireless_settings(UDID)
+        self.assertEqual(info["via"], "usb")
+        self.assertEqual(info["wireless_lockdown"], {"EnableWiFiConnections": True, "Blob": "<3 bytes>", "Nested": {"when": 1}})
+        self.assertEqual((info["wifi_address"], info["ios"]), ("44:09:da:76:49:18", "27.2"))
+        self.assertTrue(self.FakeLockdown.closed)
+
+    def test_a_device_the_muxers_cant_see_says_why_for_each(self):
+        def refuse(udid, mux):
+            raise LookupError(f"device {udid} not visible to the muxer")
+        with mock.patch.object(devices.lockdown, "Lockdown", refuse):
+            info = devices.wireless_settings(UDID)
+        self.assertEqual(len(info["unavailable"]), 2)
+        self.assertIn("not visible", info["unavailable"][0])
+
+    def test_the_wifi_muxer_is_tried_when_the_cable_one_has_nothing(self):
+        def second_only(udid, mux):
+            if mux == devices.USB_MUX:
+                raise LookupError("no")
+            return self.FakeLockdown(udid, mux)
+        with mock.patch.object(devices.lockdown, "Lockdown", second_only):
+            self.assertEqual(devices.wireless_settings(UDID)["via"], "wifi")

@@ -165,9 +165,43 @@ def lockdown_probe(ip, timeout=3.0):
             body = plistlib.dumps({"Request": "QueryType", "Label": "resigner"})
             s.sendall(struct.pack(">I", len(body)) + body)
             reply = plistlib.loads(lockdown._recv_exact(s, struct.unpack(">I", lockdown._recv_exact(s, 4))[0]))
-    except (OSError, ValueError, ConnectionError, struct.error):
-        return {"port_open": False, "answers": None}
+    except ConnectionRefusedError:  # the device is there and says nothing listens: its own setting
+        return {"port_open": False, "answers": None, "why": "refused"}
+    except socket.timeout:          # nothing came back at all: the device is asleep, or something on the way drops it
+        return {"port_open": False, "answers": None, "why": "timed out"}
+    except (OSError, ValueError, struct.error) as e:
+        return {"port_open": False, "answers": None, "why": f"no answer ({type(e).__name__})"}
     return {"port_open": True, "answers": reply.get("Type") if isinstance(reply, dict) else None}
+
+
+def _plain(value):
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, bytes):
+        return f"<{len(value)} bytes>"
+    return value if isinstance(value, (str, int, float, bool)) or value is None else str(value)
+
+
+def wireless_settings(udid):
+    """What a device says about Wi-Fi connections, asked over whichever muxer can see it right now: its
+    com.apple.mobile.wireless_lockdown settings, and its Wi-Fi address and iOS version. Or why it couldn't be asked."""
+    problems = []
+    for mux in (USB_MUX, os.environ.get("USBMUXD_SOCKET_ADDRESS", "127.0.0.1:27015")):
+        try:
+            ld = lockdown.Lockdown(udid, mux)
+        except Exception as e:  # not on this muxer, no record, refused...
+            problems.append(f"{mux}: {e}")
+            continue
+        try:
+            return {"via": "usb" if mux == USB_MUX else "wifi", "wireless_lockdown": _plain(ld.get_all(lockdown.WIFI_DOMAIN)),
+                    "wifi_address": ld.get(None, "WiFiAddress"), "ios": ld.get(None, "ProductVersion")}
+        except Exception as e:
+            problems.append(f"{mux}: {e}")
+        finally:
+            ld.close()
+    return {"unavailable": problems}
 
 
 def diagnose(ip=None):
@@ -184,7 +218,8 @@ def diagnose(ip=None):
         by_mac = [h["identifier"] for h in heard if mac and h["mac"] == mac]
         devices.append({"udid": udid, "name": store.device_name(udid), "has_pair_record": record is not None,
                         "has_host_id": bool((record or {}).get("HostID")), "pair_record_mac": mac,
-                        "announcing": bool(by_tag or by_mac), "matched_by_tag": by_tag, "matched_by_mac": by_mac})
+                        "announcing": bool(by_tag or by_mac), "matched_by_tag": by_tag, "matched_by_mac": by_mac,
+                        "on_device": wireless_settings(udid)})
     for h in heard:  # the tags are only needed for the matching above
         h.pop("tags", None)
     report = {"usb_service": usbmuxd_answers(), "announcing": heard, "devices": devices}
