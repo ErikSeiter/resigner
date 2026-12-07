@@ -6,6 +6,7 @@ import os
 import plistlib
 import signal
 import socket
+import struct
 import subprocess
 import threading
 import time
@@ -13,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import anisette, appletv, mdns, store
+from . import anisette, appletv, lockdown, mdns, store
 from .config import ANISETTE, LOCKDOWN_DIR, USB_MUX
 from .log import log
 
@@ -155,6 +156,20 @@ def pair_record_mac(udid):
     return str((pair_record(udid) or {}).get("WiFiMACAddress") or "").lower() or None
 
 
+def lockdown_probe(ip, timeout=3.0):
+    """Does the device at this address take Wi-Fi connections? Its lockdown service listens on a port of its own, and
+    only answers on Wi-Fi while the device is willing to be reached that way. No pairing is needed to ask what it is."""
+    try:
+        with socket.create_connection((ip, lockdown.LOCKDOWN_PORT), timeout=timeout) as s:
+            s.settimeout(timeout)
+            body = plistlib.dumps({"Request": "QueryType", "Label": "resigner"})
+            s.sendall(struct.pack(">I", len(body)) + body)
+            reply = plistlib.loads(lockdown._recv_exact(s, struct.unpack(">I", lockdown._recv_exact(s, 4))[0]))
+    except (OSError, ValueError, ConnectionError, struct.error):
+        return {"port_open": False, "answers": None}
+    return {"port_open": True, "answers": reply.get("Type") if isinstance(reply, dict) else None}
+
+
 def diagnose(ip=None):
     """Why a device might show as away: is the USB service answering, who announces itself on the Wi-Fi, and does the
     announcement of each registered device match the Wi-Fi address in its pairing record."""
@@ -172,7 +187,10 @@ def diagnose(ip=None):
                         "announcing": bool(by_tag or by_mac), "matched_by_tag": by_tag, "matched_by_mac": by_mac})
     for h in heard:  # the tags are only needed for the matching above
         h.pop("tags", None)
-    return {"usb_service": usbmuxd_answers(), "announcing": heard, "devices": devices}
+    report = {"usb_service": usbmuxd_answers(), "announcing": heard, "devices": devices}
+    if ip:
+        report["lockdown_service"] = lockdown_probe(ip)
+    return report
 
 
 def _mux_reachable():

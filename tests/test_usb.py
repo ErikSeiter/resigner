@@ -1,6 +1,9 @@
 import base64
 import plistlib
+import socket
+import struct
 import subprocess
+import threading
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -318,3 +321,47 @@ class WhyAway(Fresh):
             for bad in ("not-an-ip", "1.2.3", "192.168.1.42; rm -rf /"):
                 with self.subTest(ip=bad), self.assertRaises(ValueError):
                     api.routes()["/api/devices/diagnose"]({"ip": bad})
+
+
+class LockdownOnWifi(Fresh):
+    def serve(self, answer=b""):
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        self.addCleanup(server.close)
+
+        def run():
+            conn, _ = server.accept()
+            with conn:
+                size = struct.unpack(">I", conn.recv(4))[0]
+                conn.recv(size)
+                if answer:
+                    conn.sendall(struct.pack(">I", len(answer)) + answer)
+        threading.Thread(target=run, daemon=True).start()
+        return server.getsockname()[1]
+
+    def probe(self, port):
+        with mock.patch.object(devices.lockdown, "LOCKDOWN_PORT", port):
+            return devices.lockdown_probe("127.0.0.1", timeout=2)
+
+    def test_a_device_that_answers_is_reported_as_taking_wifi_connections(self):
+        port = self.serve(plistlib.dumps({"Request": "QueryType", "Type": "com.apple.mobile.lockdown"}))
+        self.assertEqual(self.probe(port), {"port_open": True, "answers": "com.apple.mobile.lockdown"})
+
+    def test_a_closed_port_is_reported_as_closed(self):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        self.assertEqual(self.probe(port), {"port_open": False, "answers": None})
+
+    def test_a_port_that_opens_and_hangs_up_without_an_answer_counts_as_not_answering(self):
+        self.assertEqual(self.probe(self.serve(b"")), {"port_open": False, "answers": None})
+
+    def test_it_is_part_of_the_report_only_when_an_address_was_given(self):
+        with mock.patch.object(devices.mdns, "announcements", return_value=[]), \
+                mock.patch.object(devices, "usbmuxd_answers", return_value=True), \
+                mock.patch.object(devices, "lockdown_probe", return_value={"port_open": False, "answers": None}) as probe:
+            self.assertNotIn("lockdown_service", devices.diagnose())
+            self.assertEqual(devices.diagnose("192.168.1.204")["lockdown_service"], {"port_open": False, "answers": None})
+        probe.assert_called_once_with("192.168.1.204")
