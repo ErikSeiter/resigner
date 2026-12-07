@@ -26,7 +26,7 @@ services:
         FROM alpine:3.20 AS repo
         RUN apk add --no-cache git \
          && git clone -q https://github.com/ErikSeiter/resigner.git /repo \
-         && cd /repo && git checkout -q a2641d56db3b69a1d29d24b2eeb0165cc206ca21
+         && cd /repo && git checkout -q 28818a381ff81f6e9d842321702a89c576f40c55
 
         # --- 2. build AltServer from the tag that can sign in after Apple's Oct 2026 change --
         FROM ghcr.io/nyamisty/altserver_builder_alpine_amd64 AS altserver
