@@ -1,3 +1,4 @@
+import base64
 import plistlib
 import subprocess
 import tempfile
@@ -211,8 +212,9 @@ class WhyAway(Fresh):
         self.addCleanup(patcher.stop)
         self.addCleanup(self.lockdown.cleanup)
 
-    def record(self, udid, mac):
-        (Path(self.lockdown.name) / f"{udid}.plist").write_bytes(plistlib.dumps({"WiFiMACAddress": mac} if mac else {}))
+    def record(self, udid, mac, host_id=None):
+        info = {**({"WiFiMACAddress": mac} if mac else {}), **({"HostID": host_id} if host_id else {})}
+        (Path(self.lockdown.name) / f"{udid}.plist").write_bytes(plistlib.dumps(info))
 
     def announce(self, *macs):
         heard = [{"instance": f"{m}@fe80::1-supportsRP-24._apple-mobdev2._tcp.local", "txt": txt, "addrs": addrs}
@@ -264,6 +266,44 @@ class WhyAway(Fresh):
         self.tv()
         with self.announce(), mock.patch.object(devices, "usbmuxd_answers", return_value=True):
             self.assertEqual(devices.diagnose()["devices"], [])
+
+    def tag(self, host_id, identifier):
+        return base64.b64encode(devices.auth_tag(host_id, identifier)).decode()
+
+    def test_the_tag_is_what_hkdf_sha512_and_hmac_sha256_give(self):
+        """Checked against an independent HKDF-SHA512 (RFC 5869, no salt, no info) written out step by step."""
+        import hashlib, hmac
+        host_id, ident = "5D4D1B52-2C57-4E69-9A38-0C5E0F8A6E11", "4F96E9F0-2838-4FD6-8648-0F8F06C8371B"
+        extract = hmac.new(bytes(64), host_id.encode(), hashlib.sha512).digest()
+        okm = hmac.new(extract, b"\x01", hashlib.sha512).digest()[:32]
+        self.assertEqual(devices.auth_tag(host_id, ident), hmac.new(okm, ident.encode(), hashlib.sha256).digest()[:8])
+        self.assertEqual(len(devices.auth_tag(host_id, ident)), 8)
+        self.assertNotEqual(devices.auth_tag(host_id, ident), devices.auth_tag(host_id, ident.lower()))
+
+    def test_a_device_is_matched_by_the_tag_it_announces_even_when_the_wifi_address_differs(self):
+        self.device(UDID, "iPhone")
+        self.record(UDID, "68:44:65:d1:21:9c", host_id="HOST-1")  # the hardware address, not the private one in use
+        mine = (self.PHONE_MAC, {"identifier": "ID-1", "authTag": "AAAAAAAAAAA=", "authTag#1": self.tag("HOST-1", "ID-1")}, [])
+        other = (self.PAD_MAC, {"identifier": "ID-2", "authTag": self.tag("HOST-9", "ID-2")}, [])
+        with self.announce(mine, other), mock.patch.object(devices, "usbmuxd_answers", return_value=True):
+            report = devices.diagnose()
+        (d,) = report["devices"]
+        self.assertEqual((d["announcing"], d["matched_by_tag"], d["matched_by_mac"]), (True, ["ID-1"], []))
+        self.assertNotIn("tags", report["announcing"][0])
+
+    def test_a_tag_made_for_another_pairing_does_not_match(self):
+        self.device(UDID, "iPad")
+        self.record(UDID, "68:44:65:d1:21:9c", host_id="HOST-1")
+        heard = (self.PAD_MAC, {"identifier": "ID-2", "authTag": self.tag("HOST-OLD", "ID-2")}, [])
+        with self.announce(heard), mock.patch.object(devices, "usbmuxd_answers", return_value=True):
+            (d,) = devices.diagnose()["devices"]
+        self.assertEqual((d["announcing"], d["has_host_id"]), (False, True))
+
+    def test_garbage_in_a_tag_or_a_record_without_a_host_id_never_matches_or_crashes(self):
+        for rec in ({"HostID": "HOST-1"}, {}, None):
+            for tag in ("not base64!!", "", "AAAA"):
+                with self.subTest(rec=rec, tag=tag):
+                    self.assertFalse(devices.announces_with(rec, {"identifier": "ID", "tags": [tag]}))
 
     def test_the_page_can_ask_for_it(self):
         api = App(Jobs(on_done=lambda: None), QuietHealth(), None)

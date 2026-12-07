@@ -1,3 +1,7 @@
+import base64
+import binascii
+import hashlib
+import hmac
 import os
 import plistlib
 import signal
@@ -105,34 +109,69 @@ def wifi_announcements(timeout=4.0, ip=None):
     out = []
     for a in mdns.announcements([WIFI_SERVICE], timeout, dest=(ip, mdns.MDNS_ADDR[1]) if ip else None):
         label = a["instance"].split("._apple-mobdev2")[0]
-        tags = [k for k in a["txt"] if k.startswith("authTag")]
+        tags = [v for k, v in a["txt"].items() if k.startswith("authTag")]
         out.append({"mac": label.split("@")[0].lower(), "instance": label,
                     "ip": next((x for x in a["addrs"] if ":" not in x), None),
-                    "identifier": a["txt"].get("identifier"), "auth_tags": len(tags)})
+                    "identifier": a["txt"].get("identifier"), "auth_tags": len(tags), "tags": tags})
     return out
+
+
+def auth_tag(host_id, identifier):
+    """What a device with Wi-Fi connections announces as proof that it was paired with this host (iOS 26.4 and later):
+    8 bytes of HMAC-SHA256 over its identifier, keyed with HKDF-SHA512 of the HostID in the pairing record. This is the
+    check netmuxd makes, the HKDF written out (no salt, no info, 32 bytes)."""
+    prk = hmac.new(b"\0" * hashlib.sha512().digest_size, host_id.encode(), hashlib.sha512).digest()
+    key = hmac.new(prk, b"\x01", hashlib.sha512).digest()[:32]
+    return hmac.new(key, identifier.encode(), hashlib.sha256).digest()[:8]
+
+
+def announces_with(record, announcement):
+    """Does this announcement carry a tag that belongs to the pairing record?"""
+    host_id, identifier = (record or {}).get("HostID"), announcement.get("identifier")
+    if not (host_id and identifier):
+        return False
+    want = auth_tag(str(host_id), identifier)
+    for tag in announcement.get("tags", []):
+        try:
+            if base64.b64decode(tag.strip(), validate=True) == want:
+                return True
+        except (binascii.Error, ValueError):
+            pass
+    return False
+
+
+def pair_record(udid):
+    """The pairing record netmuxd and usbmuxd keep for a device, or None when there is none that can be read."""
+    try:
+        with open(os.path.join(LOCKDOWN_DIR, f"{udid}.plist"), "rb") as f:
+            record = plistlib.load(f)
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
 
 
 def pair_record_mac(udid):
     """The Wi-Fi address kept in the pairing record of a device, or None when there is no record or no address."""
-    try:
-        with open(os.path.join(LOCKDOWN_DIR, f"{udid}.plist"), "rb") as f:
-            return str(plistlib.load(f).get("WiFiMACAddress") or "").lower() or None
-    except (OSError, ValueError):
-        return None
+    return str((pair_record(udid) or {}).get("WiFiMACAddress") or "").lower() or None
 
 
 def diagnose(ip=None):
     """Why a device might show as away: is the USB service answering, who announces itself on the Wi-Fi, and does the
     announcement of each registered device match the Wi-Fi address in its pairing record."""
     heard = wifi_announcements(ip=ip)
-    macs = {h["mac"] for h in heard}
     devices = []
     for udid in store.device_ids():
         if store.device_kind(udid) != "ios":
             continue
+        record = pair_record(udid)
         mac = pair_record_mac(udid)
-        devices.append({"udid": udid, "name": store.device_name(udid), "pair_record_mac": mac,
-                        "announcing": bool(mac and mac in macs)})
+        by_tag = [h["identifier"] for h in heard if announces_with(record, h)]
+        by_mac = [h["identifier"] for h in heard if mac and h["mac"] == mac]
+        devices.append({"udid": udid, "name": store.device_name(udid), "has_pair_record": record is not None,
+                        "has_host_id": bool((record or {}).get("HostID")), "pair_record_mac": mac,
+                        "announcing": bool(by_tag or by_mac), "matched_by_tag": by_tag, "matched_by_mac": by_mac})
+    for h in heard:  # the tags are only needed for the matching above
+        h.pop("tags", None)
     return {"usb_service": usbmuxd_answers(), "announcing": heard, "devices": devices}
 
 
