@@ -382,7 +382,7 @@ class AskTheDevice(Fresh):
             self.mux = mux
 
         def get_all(self, domain=None):
-            return {"EnableWiFiConnections": True, "Blob": b"xyz", "Nested": {"when": 1}}
+            return {"EnableWifiConnections": True, "Blob": b"xyz", "Nested": {"when": 1}}
 
         def get(self, domain, key):
             return {"WiFiAddress": "44:09:da:76:49:18", "ProductVersion": "27.2"}[key]
@@ -394,7 +394,7 @@ class AskTheDevice(Fresh):
         with mock.patch.object(devices.lockdown, "Lockdown", self.FakeLockdown):
             info = devices.wireless_settings(UDID)
         self.assertEqual(info["via"], "usb")
-        self.assertEqual(info["wireless_lockdown"], {"EnableWiFiConnections": True, "Blob": "<3 bytes>", "Nested": {"when": 1}})
+        self.assertEqual(info["wireless_lockdown"], {"EnableWifiConnections": True, "Blob": "<3 bytes>", "Nested": {"when": 1}})
         self.assertEqual((info["wifi_address"], info["ios"]), ("44:09:da:76:49:18", "27.2"))
         self.assertTrue(self.FakeLockdown.closed)
 
@@ -413,3 +413,39 @@ class AskTheDevice(Fresh):
             return self.FakeLockdown(udid, mux)
         with mock.patch.object(devices.lockdown, "Lockdown", second_only):
             self.assertEqual(devices.wireless_settings(UDID)["via"], "wifi")
+
+
+class EnableWifi(Fresh):
+    class Device:
+        """A device that keeps the keys of the Wi-Fi domain apart by case, like iOS does."""
+        def __init__(self, accept=True):
+            self.values, self.accept = {}, accept
+
+        def __call__(self, udid, mux):
+            return self
+
+        def set(self, domain, key, value):
+            if self.accept:
+                self.values[(domain, key)] = value
+
+        def get(self, domain, key):
+            return self.values.get((domain, key))
+
+        def get_all(self, domain):
+            return {k: v for (d, k), v in self.values.items() if d == domain}
+
+        def close(self):
+            pass
+
+    def test_the_key_is_spelled_the_way_the_device_spells_it(self):
+        from resigner import lockdown
+        self.assertEqual(lockdown.WIFI_KEY, "EnableWifiConnections")
+        device = self.Device()
+        with mock.patch.object(lockdown, "Lockdown", device):
+            self.assertTrue(lockdown.enable_wifi(UDID, "/var/run/usbmuxd"))
+        self.assertEqual(device.values, {(lockdown.WIFI_DOMAIN, "EnableWifiConnections"): True})
+
+    def test_a_device_that_does_not_keep_the_setting_is_not_reported_as_switched_on(self):
+        from resigner import lockdown
+        with mock.patch.object(lockdown, "Lockdown", self.Device(accept=False)):
+            self.assertFalse(lockdown.enable_wifi(UDID, "/var/run/usbmuxd"))

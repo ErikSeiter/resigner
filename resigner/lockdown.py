@@ -7,7 +7,9 @@ import tempfile
 
 LOCKDOWN_PORT = 62078
 WIFI_DOMAIN = "com.apple.mobile.wireless_lockdown"
-WIFI_KEY = "EnableWiFiConnections"
+# The key as the device itself spells it (a small "f" in Wifi; iOS keeps keys apart by case, so "EnableWiFiConnections"
+# would only add a second, unused key and leave Wi-Fi connections off)
+WIFI_KEY = "EnableWifiConnections"
 
 
 def _mux_connect(addr):
@@ -123,6 +125,6 @@ def enable_wifi(udid, mux):
     ld = Lockdown(udid, mux)
     try:
         ld.set(WIFI_DOMAIN, WIFI_KEY, True)
-        return bool(ld.get(WIFI_DOMAIN, WIFI_KEY))
+        return ld.get(WIFI_DOMAIN, WIFI_KEY) is True and WIFI_KEY in (ld.get_all(WIFI_DOMAIN) or {})
     finally:
         ld.close()
