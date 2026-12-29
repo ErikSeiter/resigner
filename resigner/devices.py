@@ -14,11 +14,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import anisette, appletv, lockdown, mdns, store
+from . import anisette, appletv, config, lockdown, mdns, store
 from .config import ANISETTE, LOCKDOWN_DIR, USB_MUX
 from .log import log
 
-SCAN_INTERVAL = 60
+SCAN_POLL = 10              # seconds between two looks at the CHECK_MINUTES setting while waiting for the next scan
 USB_DOWN_RESTART = 90      # seconds the USB service may stay silent before it is restarted
 USB_RESTART_COOLDOWN = 600  # and the least time between two such restarts
 
@@ -318,7 +318,10 @@ class Health:
     def loop(self):
         while True:
             self.scan()
-            time.sleep(SCAN_INTERVAL)
+            started = time.time()
+            # the interval is the CHECK_MINUTES setting; it is read while waiting so that a change applies at once
+            while time.time() - started < config.check_minutes() * 60:
+                time.sleep(SCAN_POLL)
 
     def visible(self, udid):
         with self.lock:

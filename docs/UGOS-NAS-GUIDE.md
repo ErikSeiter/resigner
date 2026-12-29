@@ -85,7 +85,13 @@ Then press **Add App**.
 
 ## 9. Let it renew itself
 
-Leave **Automatic** on. Resigner re-signs when less than the *Re-sign Early* time (default 2 days) is left. For that the iPhone must be **unlocked and on your home Wi-Fi at some point**. Free Apple ID limits: **3 apps per device** and **10 App IDs per week** (every app extension needs its own App ID, one more reason to remove them). With several Apple IDs, a new app moves on to the next one when the first has no room left.
+Leave **Automatic** on. Under Settings → Re-signing you choose three things:
+
+- **Re-sign Every**: 1 to 5 days (default 4). A new signature lasts 7 days; *Day* re-signs every app once a day, which keeps a week in hand if the phone is away for a while. A run that finds nothing due doesn't contact Apple.
+- **All Apps on a Device Together** (on by default): when one app on a device is due, the other apps on that device are re-signed in the same visit, so the device only has to be awake once.
+- **Look for Devices Every**: 1 to 60 minutes (default 5). It is a quick local check that also notices a device that has just come online; it doesn't contact Apple.
+
+For all of this the iPhone must be **unlocked and on your home Wi-Fi at some point**. For that the iPhone must be **unlocked and on your home Wi-Fi at some point**. Free Apple ID limits: **3 apps per device** and **10 App IDs per week** (every app extension needs its own App ID, one more reason to remove them). With several Apple IDs, a new app moves on to the next one when the first has no room left.
 
 While you are troubleshooting, **switch Automatic off**: every automatic attempt that reaches Apple can make your iPhone show an *Apple ID sign-in requested* prompt.
 

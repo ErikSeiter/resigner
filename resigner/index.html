@@ -341,7 +341,7 @@ function sig(t) {
   const e = t.signature.expiry, left = e ? e - S.now : 0;
   if (!e) return {cls:"idle", text:"Not installed yet", left};
   if (left <= 0) return {cls:"bad", text:"Expired", left};
-  if (left <= S.config.renew_before_days * 86400) return {cls:"warn", text:`${dur(left)} left`, left};
+  if (left < (S.config.renew_before_days + 1) * 86400) return {cls:"warn", text:`${dur(left)} left`, left};
   return {cls:"ok", text:`${dur(left)} left`, left};
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -351,13 +351,17 @@ const isTV = d => (d.kind || (d.live && d.live.kind)) === "appletv";
 const fitsApp = (a, d) => (a.platform === "tvos") === isTV(d);
 const devIcon = d => isTV(d) ? "tv" : /ipad/i.test((d.live && d.live.model) || d.name) ? "tablet-portrait" : "phone-portrait";
 
+// An app is re-signed once fewer than renew_before_days + 1 days are left, which is every (lifetime - 1 - renew_before_days) days.
+const resignEvery = c => c.lifetime_days - 1 - c.renew_before_days;
+const checkChoices = c => [...new Set([1, 5, 10, 15, 30, 60, c.check_minutes])].filter(m => m >= c.check_minutes_range[0] && m <= c.check_minutes_range[1]).sort((a, b) => a - b);
+
 function appsView() {
   const apps = S.apps || [], devs = S.registered || [], c = S.config, auto = S.watcher.job;
   const busy = (S.job && S.job.running) || S.watcher.running;
   if (!S.configured) return `<div class="list"><div class="empty">${ic("phone-portrait-outline", 44)}<b>Not Set Up Yet</b>
     Add a device, an app and your Apple ID.<div style="margin-top:18px"><button class="cap solid" data-go="settings">Open Settings</button></div></div></div>`;
 
-  const window = c.renew_before_days * 86400, life = c.lifetime_days * 86400;
+  const window = (c.renew_before_days + 1) * 86400, life = c.lifetime_days * 86400;
   const onDev = d => apps.map(a => ({a, t: a.targets.find(t => t.udid === d.udid)})).filter(x => x.t);
   const issues = [];
   if (!S.services.anisette || !S.services.muxer) issues.push(["bad", `${!S.services.anisette ? "The Apple sign-in helper" : "The device connection service"} isn't running.`]);
@@ -367,7 +371,7 @@ function appsView() {
   }
   if (!c.auto_check) issues.push(["", "Automatic re-signing is off."]);
   else for (const d of devs) {
-    const due = onDev(d).some(({t}) => !t.signature.expiry || t.signature.expiry - S.now <= window);
+    const due = onDev(d).some(({t}) => !t.signature.expiry || t.signature.expiry - S.now < window);
     if (due && !(d.live && d.live.reachable)) issues.push(["", isTV(d) ? `Turn on ${d.name}: an app needs re-signing, and it has to be on this network.` : `Unlock ${d.name} on this Wi‑Fi: an app needs re-signing.`]);
   }
   if (devs.some(isTV) && !(S.accounts || []).some(a => a.tv_verified)) issues.push(["", "The first install on an Apple TV needs a verification code, so start it yourself with the Install button; after that it re-signs by itself."]);
@@ -411,7 +415,7 @@ function appsView() {
   </div>
   <div class="sect">
     <div class="list"><div class="cell">${tile("var(--green)", "flash")}<span class="k">Re-sign Automatically</span>${sw("auto", c.auto_check)}</div></div>
-    <div class="foot">Checks each device when it connects and re-signs ${c.renew_before_days} day${c.renew_before_days > 1 ? "s" : ""} before an app expires.</div>
+    <div class="foot">Looks at the devices every ${plural(c.check_minutes, "minute")} and when one comes online. Re-signs ${c.resign_together ? "all apps on a device together" : "each app"} ${resignEvery(c) === 1 ? "once a day" : `every ${resignEvery(c)} days`}.</div>
   </div>`;
 }
 
@@ -586,10 +590,15 @@ function settingsView() {
     <div class="shead"><h3>Re-signing</h3></div>
     <div class="list">
       <div class="cell ind">${tile("var(--green)", "flash")}<span class="k">Automatic</span>${sw("auto2", c.auto_check)}</div>
-      <div class="cell ind">${tile("var(--orange)", "time-outline")}<label for="rb" class="k">Re-sign Early</label>
-        <select class="fi" id="rb">${Array.from({length: c.max_renew_days || 5}, (_, i) => i + 1).map(d => `<option value="${d}" ${d === c.renew_before_days ? "selected" : ""}>${d} day${d > 1 ? "s" : ""}</option>`).join("")}</select>
+      <div class="cell ind">${tile("var(--orange)", "time-outline")}<label for="rb" class="k">Re-sign Every</label>
+        <select class="fi" id="rb">${Array.from({length: c.max_renew_days || 5}, (_, i) => i + 1).map(d => `<option value="${d}" ${d === resignEvery(c) ? "selected" : ""}>${d === 1 ? "Day" : d + " days"}</option>`).join("")}</select>
+        <span class="chev">${ic("chevron-forward", 16)}</span></div>
+      <div class="cell ind">${tile("var(--blue)", "apps")}<span class="k">All Apps on a Device Together</span>${sw("together", c.resign_together)}</div>
+      <div class="cell ind">${tile("var(--blue)", "sync")}<label for="cm" class="k">Look for Devices Every</label>
+        <select class="fi" id="cm">${checkChoices(c).map(m => `<option value="${m}" ${m === c.check_minutes ? "selected" : ""}>${plural(m, "minute")}</option>`).join("")}</select>
         <span class="chev">${ic("chevron-forward", 16)}</span></div>
     </div>
+    <div class="foot">A new signature lasts ${c.lifetime_days} days. Re-signing every day keeps a week in hand if the phone is away for a while, and an app keeps its data. All apps on a device together: when one app is due, the others on that device are re-signed in the same visit, so the device only has to be awake once. Looking for devices is a quick local check; it doesn't contact Apple.</div>
   </div>`;
 }
 function ipaWarnings(i) {
@@ -676,7 +685,9 @@ function wire() {
   });
   on("reload", "onclick", loadLogs);
   for (const id of ["auto", "auto2"]) on(id, "onchange", e => act(() => api("/api/settings", {json:{auto_check:e.target.checked}})));
-  on("rb", "onchange", e => act(() => api("/api/settings", {json:{renew_before_days:+e.target.value}}), "Saved"));
+  on("rb", "onchange", e => act(() => api("/api/settings", {json:{renew_before_days:S.config.lifetime_days - 1 - +e.target.value}}), "Saved"));
+  on("together", "onchange", e => act(() => api("/api/settings", {json:{resign_together:e.target.checked}})));
+  on("cm", "onchange", e => act(() => api("/api/settings", {json:{check_minutes:+e.target.value}}), "Saved"));
   root.querySelectorAll("[data-remove]").forEach(b => b.onclick = () => {
     const id = b.dataset.remove;
     if (confirmRemove !== id) { confirmRemove = id; render(); setTimeout(() => { if (confirmRemove === id) { confirmRemove = null; render(); } }, 4000); return; }

@@ -24,17 +24,30 @@ class Watcher:
         self.queue = set()
         self.lock = threading.Lock()
 
-    def due(self):
-        window = config.renew_before_days() * 86400
+    def expiries(self):
         for app_id in store.app_ids():
             for udid in store.app_devices(app_id):
-                expiry = store.read_state(APPS / app_id / "state" / udid)["expiry"]
-                if not expiry or expiry - time.time() <= window:
-                    return True
-        return False
+                yield store.read_state(APPS / app_id / "state" / udid)["expiry"]
+
+    def due(self):
+        cfg = config.read()
+        return any(config.is_due(e, cfg=cfg) for e in self.expiries())
+
+    def next_wait(self, now=None):
+        """Seconds until the timer should look again: soon (a retry) when something is due already, otherwise when
+        the first signature falls due, but never sooner than a check interval and never later than IDLE_INTERVAL."""
+        now = time.time() if now is None else now
+        cfg = config.read()
+        window, check = config.due_window(cfg), config.check_minutes(cfg) * 60
+        wait = IDLE_INTERVAL
+        for e in self.expiries():
+            if config.is_due(e, now, cfg):
+                return max(DUE_INTERVAL, check)
+            wait = min(wait, e - window - now + 1)
+        return max(wait, check)
 
     def schedule(self):
-        self.next_run = time.time() + (DUE_INTERVAL if self.due() else IDLE_INTERVAL)
+        self.next_run = time.time() + self.next_wait()
 
     def poke(self, udid):
         now = time.time()

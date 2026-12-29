@@ -67,7 +67,9 @@ class App:
             "now": int(time.time()),
             "configured": configured(cfg),
             "config": {"renew_before_days": config.renew_before_days(cfg), "lifetime_days": LIFETIME_DAYS, "max_renew_days": MAX_RENEW_BEFORE_DAYS,
-                       "auto_check": cfg["AUTO_CHECK"] == "1"},
+                       "auto_check": cfg["AUTO_CHECK"] == "1", "check_minutes": config.check_minutes(cfg),
+                       "resign_together": config.resign_together(cfg),
+                       "check_minutes_range": [config.MIN_CHECK_MINUTES, config.MAX_CHECK_MINUTES]},
             "accounts": [accounts.view(a) for a in accounts.ids()],
             "groups": [{"id": g, "name": store.group_name(g), "devices": store.group_devices(g)}
                        for g in store.group_ids()],
@@ -237,6 +239,13 @@ class App:
             if not 1 <= days <= MAX_RENEW_BEFORE_DAYS:
                 raise ValueError(f"pick between 1 and {MAX_RENEW_BEFORE_DAYS} days")
             values["RENEW_BEFORE_DAYS"] = days
+        if "check_minutes" in data:
+            minutes = int(data["check_minutes"])
+            if not config.MIN_CHECK_MINUTES <= minutes <= config.MAX_CHECK_MINUTES:
+                raise ValueError(f"pick between {config.MIN_CHECK_MINUTES} and {config.MAX_CHECK_MINUTES} minutes")
+            values["CHECK_MINUTES"] = minutes
+        if "resign_together" in data:
+            values["RESIGN_TOGETHER"] = "1" if data["resign_together"] else "0"
         config.update(values)
 
     def _target(self, data):

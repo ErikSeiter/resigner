@@ -30,8 +30,30 @@ while (( $# )); do
   shift
 done
 
+# An app is due when its signature has no more than RENEW_BEFORE_DAYS whole days left (or none is on record).
+app_due() {  # $1 = app id, $2 = device udid
+  local e; e="$(cat "$APPS_DIR/$1/state/$2/expiry" 2>/dev/null || true)"; e="${e//[^0-9]/}"
+  [[ -n "$e" ]] || return 0
+  (( ( e - $(date +%s) ) / 86400 <= RENEW_BEFORE_DAYS ))
+}
+
 if [[ -z "$APP" || -z "$DEVICE" ]]; then
   rc=0; n=0
+  # With RESIGN_TOGETHER (the default), one due app brings every app of that device along, so a device is visited
+  # once per round instead of once per app. Not for a recheck, which doesn't sign anything.
+  declare -A TOGETHER=()
+  if (( ! FORCE && ! RECHECK )) && [[ "${RESIGN_TOGETHER:-1}" != 0 ]]; then
+    for d in "$APPS_DIR"/*/; do
+      [[ -r "$d/meta.env" && -r "$d/app.ipa" ]] || continue
+      id="$(basename "$d")"
+      [[ -z "$APP" || "$APP" == "$id" ]] || continue
+      for u in $(set -a; . "$d/meta.env"; printf '%s' "${DEVICES:-}"); do
+        [[ -z "$DEVICE" || "${DEVICE,,}" == "${u,,}" ]] || continue
+        [[ -r "$DEVICES_DIR/$u.env" ]] || continue
+        app_due "$id" "$u" && TOGETHER["${u,,}"]=1
+      done
+    done
+  fi
   for d in "$APPS_DIR"/*/; do
     [[ -r "$d/meta.env" && -r "$d/app.ipa" ]] || continue
     id="$(basename "$d")"
@@ -42,6 +64,7 @@ if [[ -z "$APP" || -z "$DEVICE" ]]; then
       n=$((n+1))
       args=(--app "$id" --device "$u")
       (( FORCE )) && args+=(--force)
+      [[ -n "${TOGETHER[${u,,}]:-}" ]] && args+=(--force)
       (( RECHECK )) && args+=(--recheck)
       "${BASH_SOURCE[0]}" "${args[@]}" || rc=$?
     done
