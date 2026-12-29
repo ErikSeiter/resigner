@@ -73,6 +73,13 @@ class Detection(unittest.TestCase):
         self.assertTrue(anisette.failed("Alert: Could not install\n    This action cannot be completed (-80043)"))
         self.assertTrue(anisette.failed("Alert: Could not install\n    Possible environment mismatch. (-29004)"))
 
+    def test_a_refused_identity_that_shows_as_a_windows_path_error_is_a_server_problem(self):
+        text = ("Alert: Could not install app.ipa to unknown.\n"
+                "    filesystem error: directory iterator cannot open directory: No such file or directory "
+                "[C:\\ProgramData\\Apple Computer\\iTunes\\adi]\nPress any key to continue...")
+        self.assertTrue(anisette.failed(text))
+        self.assertIn("filesystem error", anisette.first_problem(text))
+
     def test_20970_is_not_the_servers_fault(self):
         # Apple answers -20970 when AltServer is too old to name the client app; another server would not help.
         self.assertFalse(anisette.failed("Alert: Could not install app.ipa to unknown.\n    Your account information was entered incorrectly. (-20970)"))

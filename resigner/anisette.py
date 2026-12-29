@@ -37,6 +37,9 @@ FAIL_RE = re.compile(
     r"|Anisette v3: [^\n]*(answered HTTP|provisioning failed|timed out|rejects the identity)"
     r"|Anisette server [^\n]*(unreachable|can'?t be reached|could not|couldn'?t|timed out|refused)"
     r"|\((-27677|-80043|-29004)\)|anisette data is invalid"
+    # When Apple refuses the identity, AltServer tries to reset it and fails on a Windows path that doesn't exist here
+    # ("filesystem error: ... [C:\ProgramData\Apple Computer\iTunes\adi]"); that is what shows instead of the code.
+    r"|filesystem error: [^\n]*iTunes[\\/]+adi"
     r"|Anisette not provisioned|Anisette error:|Provisioning socket error|error sending request for url \([^)\n]*/v3/",
     re.I,
 )
