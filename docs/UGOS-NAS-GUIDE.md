@@ -18,6 +18,8 @@ Install and automatically re-sign iPhone, iPad and Apple TV apps (IPAs) from you
 
 A free Apple ID can only sign apps for **7 days**. Resigner runs on the NAS, signs the IPA with your Apple ID and installs it on the iPhone over your home Wi-Fi. A background check repeats this before the signature runs out, so the app keeps working and **keeps its data**.
 
+**Since 25 December 2026** Apple rejects AltServer's sign-in with `-20970` unless the client names itself (Xcode); the build uses AltServer tag `ng-2026-12-28`, which does. If the public helper servers then hand out identities Apple refuses (`-29004`), set `IOS_SIGNER: plumesign` under `environment:`: an iPhone or iPad is then signed by plumesign, the tool that signs an Apple TV, through a small bridge to the Wi-Fi muxer (`resigner/muxns.py`). It needs an Apple ID that has signed in once for an Apple TV (or from the web page). An install over Wi-Fi takes about 4 minutes.
+
 Signing needs an "anisette" helper (it makes your NAS look like a Mac to Apple). Since Apple's October 2026 changes the NAS provisions its own identity through a public anisette server; only that handshake goes through it, never your Apple ID or password. Three servers are listed in `ANISETTE_SERVER` and Resigner moves on to the next one by itself when one of them fails.
 
 ## 1. Create the data folder
@@ -116,7 +118,7 @@ An Apple TV with **tvOS 17 or newer** can be kept signed the same way. It is pai
 | --- | --- |
 | See what happened | *Activity* tab in the web UI, or `data/state/refresh.log` |
 | Run a shell in the container | Docker → Container → `resigner` → Terminal → `/bin/bash`. Keep what you paste short; the web terminal drops long pastes |
-| Update AltServer | Change `ng-2026-11-05` to a newer tag from [AltServer-Linux tags](https://github.com/jaakkopalvaila/AltServer-Linux/tags), then Project → `resigner` → Compose configuration → **Redeploy** |
+| Update AltServer | Change `ng-2026-12-28` to a newer tag from [AltServer-Linux tags](https://github.com/jaakkopalvaila/AltServer-Linux/tags), then Project → `resigner` → Compose configuration → **Redeploy** |
 | Back up | Copy `docker/resigner-app/data` |
 | Remove | Delete the project, then the `resigner-app` folder. Remove the app and its profile on the iPhone in Settings |
 
