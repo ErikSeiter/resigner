@@ -15,7 +15,7 @@ A small self-hosted service with a web UI for a **NAS** (written and tested on a
 
 ### Highlights
 
-- **Apple sign-in that works after Apple's October 2026 changes.** The image builds AltServer tag `ng-2026-11-05`, which provisions its own anisette identity per install. A public anisette v3 server is used by default (`ANISETTE_SERVER`); a local one is an optional compose profile.
+- **Apple sign-in that works after Apple's October 2026 changes.** The image builds AltServer tag `ng-2026-12-28`, which provisions its own anisette identity per install and names the client app that Apple has required since 25 December 2026 (older builds get `-20970`). A public anisette v3 server is used by default (`ANISETTE_SERVER`); a local one is an optional compose profile.
 - **Apps with extensions install on a free Apple ID.** The *Remove App Extensions* switch (on by default when you add an IPA) strips them; the original is kept as `app.orig.ipa`.
 - **Made for a NAS.** One compose file for the UGOS Docker app: [`nas/docker-compose.ugos.yml`](nas/docker-compose.ugos.yml).
 - **Apple TV.** tvOS 17+ Apple TVs are paired with a PIN from the web page and get tvOS apps signed and installed over Wi-Fi (see [Apple TV](#apple-tv)).

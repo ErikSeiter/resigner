@@ -71,6 +71,11 @@ class Detection(unittest.TestCase):
     def test_apple_refusing_the_identity_is_a_server_problem(self):
         self.assertTrue(anisette.failed("Alert: Could not install app.ipa\n    The provided anisette data is invalid. (-27677)"))
         self.assertTrue(anisette.failed("Alert: Could not install\n    This action cannot be completed (-80043)"))
+        self.assertTrue(anisette.failed("Alert: Could not install\n    Possible environment mismatch. (-29004)"))
+
+    def test_20970_is_not_the_servers_fault(self):
+        # Apple answers -20970 when AltServer is too old to name the client app; another server would not help.
+        self.assertFalse(anisette.failed("Alert: Could not install app.ipa to unknown.\n    Your account information was entered incorrectly. (-20970)"))
 
     def test_a_carriage_return_terminal_log_still_matches(self):
         self.assertTrue(anisette.failed(PROVISIONING_401.replace("\n", "\r\n")))

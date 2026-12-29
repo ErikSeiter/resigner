@@ -1,10 +1,10 @@
 diff --git a/upstream_repo/AltServer/DeviceManager.cpp b/upstream_repo/AltServer/DeviceManager.cpp
-index 3d6e7dc..fa687d7 100755
+index b10c4ca..1928a2a 100755
 --- a/upstream_repo/AltServer/DeviceManager.cpp
 +++ b/upstream_repo/AltServer/DeviceManager.cpp
 @@ -539,7 +539,14 @@ void DeviceManager::WriteFile(afc_client_t client, std::string filepath, std::st
- 
- 	odslog("Writing File: " << filepath.c_str() << " to: " << destinationPath.c_str());
+ 	// No line per file: an app has thousands, written from several threads, and the lines flooded the
+ 	// journal. The install logs the number of files once, and errors throw DeviceWriteFailed.
      
 -    auto data = readFile(filepath.c_str());
 +    // resigner: stream the file in 1 MB chunks. readFile copies byte by byte, which takes long
