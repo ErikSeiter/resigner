@@ -104,7 +104,7 @@ button.cell:active:not(:disabled){background:var(--fill-3)}
 .cell input.fi::placeholder{color:var(--label-3)}
 .cell select.fi{flex:0 1 auto;appearance:none;-webkit-appearance:none;cursor:pointer;text-align-last:right}
 .cell label{flex:none}
-.cell label.k{flex:1;white-space:nowrap}
+.cell label.k{flex:1;min-width:0}
 
 .drop{position:relative;display:flex;align-items:center;gap:12px;padding:10px 16px;min-height:44px;cursor:pointer;color:var(--blue)}
 .drop.over{background:var(--fill-3)}
@@ -594,11 +594,11 @@ function settingsView() {
         <select class="fi" id="rb">${Array.from({length: c.max_renew_days || 5}, (_, i) => i + 1).map(d => `<option value="${d}" ${d === resignEvery(c) ? "selected" : ""}>${d === 1 ? "Day" : d + " days"}</option>`).join("")}</select>
         <span class="chev">${ic("chevron-forward", 16)}</span></div>
       <div class="cell ind">${tile("var(--blue)", "apps")}<span class="k">All Apps on a Device Together</span>${sw("together", c.resign_together)}</div>
-      <div class="cell ind">${tile("var(--blue)", "sync")}<label for="cm" class="k">Look for Devices Every</label>
-        <select class="fi" id="cm">${checkChoices(c).map(m => `<option value="${m}" ${m === c.check_minutes ? "selected" : ""}>${plural(m, "minute")}</option>`).join("")}</select>
+      <div class="cell ind">${tile("var(--blue)", "sync")}<label for="cm" class="k">Check Devices Every</label>
+        <select class="fi" id="cm">${checkChoices(c).map(m => `<option value="${m}" ${m === c.check_minutes ? "selected" : ""}>${m} min</option>`).join("")}</select>
         <span class="chev">${ic("chevron-forward", 16)}</span></div>
     </div>
-    <div class="foot">A new signature lasts ${c.lifetime_days} days. Re-signing every day keeps a week in hand if the phone is away for a while, and an app keeps its data. All apps on a device together: when one app is due, the others on that device are re-signed in the same visit, so the device only has to be awake once. Looking for devices is a quick local check; it doesn't contact Apple.</div>
+    <div class="foot">A new signature lasts ${c.lifetime_days} days. Re-signing every day keeps a week in hand if the phone is away for a while, and an app keeps its data. All apps on a device together: when one app is due, the others on that device are re-signed in the same visit, so the device only has to be awake once. Checking devices is a quick local check; it doesn't contact Apple.</div>
   </div>`;
 }
 function ipaWarnings(i) {
