@@ -5,6 +5,11 @@
 # An Apple TV isn't reached through the muxer like an iPhone. It is paired once (a PIN shown on the TV) and
 # found on the network by name; plumesign then signs the app with the Apple ID and installs it over a tunnel.
 # The signature of a free Apple ID lasts 7 days, so this runs again before that, exactly like for an iPhone.
+#
+# With PLUME_TARGET=ios the same script signs an iPhone or iPad with plumesign instead of AltServer (refresh.sh hands
+# over when IOS_SIGNER=plumesign). The device is then reached through the muxer (netmuxd) like AltServer does, not by
+# name over the network. It exists because Apple's 25 December 2026 change made the anisette identities that AltServer
+# provisions on the public servers unusable, while plumesign keeps working with the identity it already holds.
 set -euo pipefail
 
 DATA_DIR="${DATA_DIR:-/data}"
@@ -22,6 +27,8 @@ ACCOUNTS_DIR="$DATA_DIR/accounts"
 # a freshly signed app has 6 whole days left, so a threshold of 6 or more would re-sign it on every run
 (( RENEW_BEFORE_DAYS > 5 )) && RENEW_BEFORE_DAYS=5
 : "${ANISETTE_SERVER:=https://new.ani.sidestore.io}"
+TARGET="${PLUME_TARGET:-tv}"   # tv: an Apple TV over its tunnel; ios: an iPhone or iPad through the muxer
+if [[ "$TARGET" == ios ]]; then WHAT="iPhone or iPad"; else WHAT="Apple TV"; fi
 
 FORCE=0; RECHECK=0; APP=""; DEVICE=""
 while (( $# )); do
@@ -83,9 +90,9 @@ read_fails() { local n=0; [[ -r "$FAILS" ]] && n="$(tr -cd '0-9' < "$FAILS")"; e
 if (( RECHECK )); then
   # The Apple TV can't be asked what is installed on it; all there is to report is what was recorded.
   if [[ -r "$EXPIRY" ]]; then
-    log "recorded: signature valid until $(fmt_epoch "$(cat "$EXPIRY")") (an Apple TV can't be checked from here)"
+    log "recorded: signature valid until $(fmt_epoch "$(cat "$EXPIRY")") (an ${WHAT} can't be checked from here)"
   else
-    log "nothing recorded: not installed on this Apple TV yet"
+    log "nothing recorded: not installed on this ${WHAT} yet"
   fi
   exit 0
 fi
@@ -101,19 +108,35 @@ fi
 
 [[ -r "$IPA_PATH" ]] || { log "ERROR IPA missing: $IPA_PATH"; record fail "IPA missing"; exit 1; }
 
-# Where is the Apple TV right now? It announces itself on the network; asleep or off it doesn't.
+# Where is the device right now? An Apple TV announces itself on the network; asleep or off it doesn't. An iPhone or
+# iPad is looked up in the muxer (over the cable or Wi-Fi), the same way AltServer finds it.
 TV_IP=""; TV_PORT=""
-for (( _try = 0; _try < ${TV_LOCATE_TRIES:-3}; _try++ )); do
-  if found="$(python3 -m resigner.appletv locate "$DEVICE_UDID" 2>/dev/null)"; then
-    read -r TV_IP TV_PORT <<< "$found"
-    break
+if [[ "$TARGET" == ios ]]; then
+  reachable=0
+  for (( _try = 0; _try < ${TV_LOCATE_TRIES:-3}; _try++ )); do
+    if timeout 10 idevice_id -l 2>/dev/null | grep -qi "^$DEVICE_UDID" || timeout 10 idevice_id -n 2>/dev/null | grep -qi "^$DEVICE_UDID"; then
+      reachable=1; break
+    fi
+    sleep 2
+  done
+  if (( ! reachable )); then
+    log "${DEVICE_NAME} not reachable (locked, off, or not on this network); will retry next run"
+    record offline "device not reachable"
+    exit 0
   fi
-  sleep 2
-done
-if [[ -z "$TV_IP" ]]; then
-  log "${DEVICE_NAME} not reachable (asleep, off, or not on this network); will retry next run"
-  record offline "device not reachable"
-  exit 0
+else
+  for (( _try = 0; _try < ${TV_LOCATE_TRIES:-3}; _try++ )); do
+    if found="$(python3 -m resigner.appletv locate "$DEVICE_UDID" 2>/dev/null)"; then
+      read -r TV_IP TV_PORT <<< "$found"
+      break
+    fi
+    sleep 2
+  done
+  if [[ -z "$TV_IP" ]]; then
+    log "${DEVICE_NAME} not reachable (asleep, off, or not on this network); will retry next run"
+    record offline "device not reachable"
+    exit 0
+  fi
 fi
 
 INTERACTIVE=0
@@ -127,7 +150,7 @@ if ! CANDIDATES="$(python3 -m resigner.accounts pick "${pick_args[@]}")"; then
   log "ERROR could not choose an Apple ID"; record fail "could not choose an Apple ID"; exit 1
 fi
 if [[ -z "$CANDIDATES" ]]; then
-  hint="no Apple ID can sign this app for an Apple TV. Add one in Settings. A background run only uses an Apple ID that has signed in for an Apple TV before, so install once from the web page to sign a new one in"
+  hint="no Apple ID can sign this app for an ${WHAT}. Add one in Settings. A background run only uses an Apple ID that has signed in with plumesign before, so install once from the web page to sign a new one in"
   log "FAIL $hint"; record fail "$hint"; exit 1
 fi
 
@@ -147,16 +170,20 @@ login_account() {  # $1 = Apple ID, $2 = password; the 2FA code (if asked) is ty
 }
 
 sign_attempt() {  # $1 = Apple ID. Appends plumesign's output to $out and returns its exit status.
-  local r
+  local r cmd
   : > "$prov"
+  if [[ "$TARGET" == ios ]]; then
+    cmd=("$PLUMESIGN" sign --apple-id -u "$1" --register-and-install --output-provision "$prov" --udid "$DEVICE_UDID" -p "$IPA_PATH")
+  else
+    cmd=("$PLUMESIGN" sign-rsd --apple-id -u "$1" --register-and-install --output-provision "$prov" \
+      --ip "$TV_IP" --port "$TV_PORT" --udid "$DEVICE_UDID" -p "$IPA_PATH")
+  fi
   set +e
   if (( INTERACTIVE )); then
-    timeout --foreground 2400 "$PLUMESIGN" sign-rsd --apple-id -u "$1" --register-and-install \
-      --output-provision "$prov" --ip "$TV_IP" --port "$TV_PORT" --udid "$DEVICE_UDID" -p "$IPA_PATH" 2>&1 | tee -a "$out"
+    timeout --foreground 2400 "${cmd[@]}" 2>&1 | tee -a "$out"
     r=${PIPESTATUS[0]}
   else
-    timeout 2400 "$PLUMESIGN" sign-rsd --apple-id -u "$1" --register-and-install \
-      --output-provision "$prov" --ip "$TV_IP" --port "$TV_PORT" --udid "$DEVICE_UDID" -p "$IPA_PATH" </dev/null 2>&1 | tee -a "$out"
+    timeout 2400 "${cmd[@]}" </dev/null 2>&1 | tee -a "$out"
     r=${PIPESTATUS[0]}
   fi
   set -e
@@ -172,7 +199,7 @@ save_probe() {
   [[ -r "$CERT" ]] && old="$(cat "$CERT")"
   echo "$c" > "$CERT"
   if [[ -n "$old" && "$old" != "$c" ]]; then
-    log "WARNING the signing certificate changed; the Apple TV may ask you to trust the developer again" \
+    log "WARNING the signing certificate changed; the ${WHAT} may ask you to trust the developer again" \
         "(it changes when ${APPLE_ID:-the Apple ID} is also used by Xcode, AltStore, SideStore or Sideloadly)"
   fi
 }
@@ -189,10 +216,10 @@ for ACCOUNT in $CANDIDATES; do
   log "signing with Apple ID $APPLE_ID [$ACCOUNT]"
   : > "$out"
   logged_in=0
-  # First time for this Apple ID on an Apple TV, from the web page: sign in now, the 2FA code is asked here.
+  # First time for this Apple ID with plumesign, from the web page: sign in now, the 2FA code is asked here.
   if (( INTERACTIVE )) && [[ ! -e "$ACCOUNTS_DIR/$ACCOUNT/verified-tv" ]]; then
     if ! login_account "$APPLE_ID" "$APPLE_PASSWORD"; then
-      log "FAIL could not sign in $APPLE_ID for an Apple TV"
+      log "FAIL could not sign in $APPLE_ID with plumesign"
       record fail "could not sign in $APPLE_ID"
       exit 1
     fi
@@ -239,7 +266,7 @@ for ACCOUNT in $CANDIDATES; do
     python3 -m resigner.accounts record --app "$APP" --device "$DEVICE_UDID" --account "$ACCOUNT" || true
     python3 -m resigner.anisette good "$ANI" || true
     if [[ "$PREVIOUS" != "$ACCOUNT" ]]; then
-      log "NOTE signed with $APPLE_ID. If the Apple TV says the developer isn't trusted, trust it in Settings > General > Device Management"
+      log "NOTE signed with $APPLE_ID. If the ${WHAT} says the developer isn't trusted, trust it in Settings > General > VPN & Device Management"
     fi
     msg="refreshed, valid until $(fmt_epoch "$(cat "$EXPIRY")")"
     log "OK $msg"; record ok "$msg"
@@ -270,7 +297,8 @@ elif (( ! INTERACTIVE )) && python3 -m resigner.anisette check < "$out" > /dev/n
 elif grep -qiE 'Enter 2FA code|code sent' "$out"; then
   hint="Apple is asking for a 2FA code; sign it in from the web UI once"
 elif grep -qiE "pairing|Failed to validate|RemotePairing" "$out"; then
-  hint="the Apple TV didn't accept the pairing; pair it again (a tvOS update can drop it)"
+  if [[ "$TARGET" == ios ]]; then hint="the ${WHAT} didn't accept the connection; unlock it, keep it on the home Wi-Fi and check it is paired"
+  else hint="the Apple TV didn't accept the pairing; pair it again (a tvOS update can drop it)"; fi
 elif (( rc == 124 )); then
   hint="plumesign timed out"
 fi

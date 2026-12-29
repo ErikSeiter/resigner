@@ -70,6 +70,7 @@ services:
     privileged: true          # needed to see the iPhone on the NAS's USB port
     environment:
       MUX: builtin
+      IOS_SIGNER: plumesign     # sign iPhone and iPad with plumesign; AltServer's anisette identities are refused by Apple since 25 Dec 2026
       ANISETTE_SERVER: https://new.ani.sidestore.io,https://mac-ani.jkcoxson.com,https://ani3.stikstore.app
       XDG_CONFIG_HOME: /data/xdg   # keeps the anisette identity in the data folder
       TZ: Europe/Zurich

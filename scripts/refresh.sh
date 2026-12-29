@@ -68,6 +68,13 @@ if [[ "${DEVICE_KIND:-ios}" == appletv ]]; then
   exec "$(dirname "${BASH_SOURCE[0]}")/refresh-tv.sh" "${tv_args[@]}"
 fi
 [[ "${APP_PLATFORM:-ios}" != tvos ]] || { echo "${TAG}skipped: a tvOS app can't go on an iPhone or iPad"; exit 0; }
+# IOS_SIGNER=plumesign signs an iPhone or iPad with plumesign (the Apple TV signer) instead of AltServer. A recheck
+# still reads the profiles on the device below, which works the same either way.
+if [[ "${IOS_SIGNER:-altserver}" == plumesign ]] && (( ! RECHECK )); then
+  ios_args=(--app "$APP" --device "$DEVICE")
+  (( FORCE )) && ios_args+=(--force)
+  PLUME_TARGET=ios exec "$(dirname "${BASH_SOURCE[0]}")/refresh-tv.sh" "${ios_args[@]}"
+fi
 EXPIRY="$APP_STATE/expiry"
 CERT="$APP_STATE/certificate"
 FAILS="$APP_STATE/consecutive_failures"

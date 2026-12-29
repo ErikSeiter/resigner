@@ -167,6 +167,15 @@ def migrate():
         (_dir(legacy) / "verified").touch()
 
 
+def signer_kind(udid):
+    """Which signer's sign-in counts for this device: "appletv" means plumesign's, "ios" means AltServer's.
+
+    An Apple TV is always signed by plumesign. An iPhone or iPad is too when IOS_SIGNER=plumesign."""
+    if store.device_kind(udid) == "appletv" or os.environ.get("IOS_SIGNER", "").strip().lower() == "plumesign":
+        return "appletv"
+    return "ios"
+
+
 def verified_file(aid, kind="ios"):
     """AltServer (iPhone, iPad) and plumesign (Apple TV) sign in separately, so each has its own mark."""
     return _dir(aid) / ("verified-tv" if kind == "appletv" else "verified")
@@ -251,7 +260,7 @@ def pick(app_id, udid, interactive=False, now=None):
     pin = pin_of(app_id, udid)
     if pin and pin in ids():
         return [pin]
-    kind = store.device_kind(udid)
+    kind = signer_kind(udid)
     usable = [a for a in ids() if meta(a)["ENABLED"] == "1" and meta(a)["APPLE_ID"] and meta(a)["APPLE_PASSWORD"]]
     if not interactive:
         usable = [a for a in usable if verified_file(a, kind).exists()]
@@ -268,7 +277,7 @@ def record(app_id, udid, aid):
         bundle = store.app_meta(app_id)["BUNDLE_ID"]
         with open(_dir(aid) / "ledger", "a") as f:
             f.write(f"{int(time.time())}\t{bundle}\t{_app_ids_needed(app_id)}\n")
-    verified_file(aid, store.device_kind(udid)).touch()
+    verified_file(aid, signer_kind(udid)).touch()
     (_dir(aid) / "exhausted").unlink(missing_ok=True)
 
 

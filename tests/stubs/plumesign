@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stands in for plumesign in tests/test_refresh_tv.py and tests/test_appletv.py.
+# Stands in for plumesign in tests/test_refresh_tv.py, tests/test_refresh_ios_plumesign.py and tests/test_appletv.py.
 #   what an Apple ID does is the first word of $STUB_DIR/behaviour/<email>: ok, limit, 2fa, fail (default ok)
 #   a server in $STUB_DIR/badservers fails the way an unreachable anisette server does
 #   $STUB_DIR/sessions lists the Apple IDs that are signed in
@@ -31,13 +31,14 @@ case "$cmd" in
     fi
     echo "$email" >> "$STUB_DIR/sessions"
     echo "Successfully logged in and account saved." ;;
-  sign-rsd)
+  sign-rsd|sign)
     while (( $# )); do
       case "$1" in -u) email="$2"; shift ;; --ip) ip="$2"; shift ;; --port) port="$2"; shift ;;
         --udid) udid="$2"; shift ;; --output-provision) prov="$2"; shift ;; -p) ipa="$2"; shift ;; esac
       shift
     done
     echo "sign|$email|$ip|$port|$udid|$PLUME_ANISETTE_URL|$XDG_CONFIG_HOME" >> "$STUB_DIR/calls"
+    echo "$cmd" >> "$STUB_DIR/sign_commands"   # sign-rsd (Apple TV) or sign (iPhone, iPad through the muxer)
     echo "$PLUME_ANISETTE_URL" >> "$STUB_DIR/servers"
     echo "[2026-11-19 12:00:00 INFO plumesign] Restoring session for e***@example.com..."
     if grep -qxF "$PLUME_ANISETTE_URL" "$STUB_DIR/badservers" 2>/dev/null; then

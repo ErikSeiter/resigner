@@ -27,6 +27,9 @@ services:
     privileged: true
     environment:
       MUX: builtin
+      # altserver (default) or plumesign. plumesign signs an iPhone or iPad the way it signs an Apple TV, with the
+      # anisette identity it already holds; use it while AltServer's fresh identities are refused (-29004).
+      IOS_SIGNER: ${IOS_SIGNER:-altserver}
       ANISETTE_SERVER: ${ANISETTE_SERVER:-https://new.ani.sidestore.io,https://mac-ani.jkcoxson.com,https://ani3.stikstore.app}
       # Where AltServer keeps its anisette identity (<this>/AltServer/anisette-v3/<server>.json).
       # In the data volume it survives rebuilds, and the watcher and a shell use the same one.
