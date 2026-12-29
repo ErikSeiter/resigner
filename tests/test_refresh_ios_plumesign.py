@@ -9,6 +9,7 @@ from pathlib import Path
 from resigner import accounts, config, store
 
 from .support import ROOT, UDID, Fresh
+from .test_muxns import can_make_mount_namespaces
 
 STUBS = ROOT / "tests" / "stubs"
 
@@ -36,8 +37,9 @@ class IosWithPlumesign(Fresh):
         except FileNotFoundError:
             return []
 
-    def run_script(self, app, *flags, signer="plumesign", udid_listed=True, servers=None):
-        env = {**os.environ, "PATH": f"{STUBS}:{os.environ['PATH']}", "PYTHONPATH": str(ROOT),
+    def run_script(self, app, *flags, signer="plumesign", udid_listed=True, servers=None, muxns=False):
+        env = {**os.environ, "PLUME_MUXNS": "1" if muxns else "0", "MUXNS_TARGET": str(self.stub / "run" / "usbmuxd"),
+               "USBMUXD_SOCKET_ADDRESS": "127.0.0.1:1", "PATH": f"{STUBS}:{os.environ['PATH']}", "PYTHONPATH": str(ROOT),
                "DATA_DIR": config.DATA.as_posix(), "ALTSERVER_BIN": str(STUBS / "AltServer"),
                "STUB_DIR": str(self.stub), "STUB_UDID": UDID if udid_listed else "00000000-0000000000000000",
                "STUB_BUNDLE": "x", "STUB_PKI": "/nonexistent", "TV_LOCATE_TRIES": "1"}
@@ -65,6 +67,14 @@ class IosWithPlumesign(Fresh):
         self.assertGreater(store.read_state(self.state(app))["expiry"], time.time() + 6 * 86400)
         self.assertIn("OK refreshed", self.lines())
         self.assertNotIn("Apple TV", self.lines())
+
+    @unittest.skipUnless(can_make_mount_namespaces(), "needs permission to make a mount namespace")
+    def test_plumesign_runs_through_the_muxer_bridge_unless_it_is_switched_off(self):
+        app = self.app("com.example.app", "App")
+        r = self.run_script(app, "--force", muxns=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.commands(), ["sign"])
+        self.assertIn("OK refreshed", self.lines())
 
     def lines(self):
         return self.log.read_text() if self.log.exists() else ""

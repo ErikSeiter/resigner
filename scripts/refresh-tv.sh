@@ -173,7 +173,11 @@ sign_attempt() {  # $1 = Apple ID. Appends plumesign's output to $out and return
   local r cmd
   : > "$prov"
   if [[ "$TARGET" == ios ]]; then
-    cmd=("$PLUMESIGN" sign --apple-id -u "$1" --register-and-install --output-provision "$prov" --udid "$DEVICE_UDID" -p "$IPA_PATH")
+    # plumesign finds the device through usbmuxd's default socket, which only knows USB devices here. muxns lets it
+    # reach netmuxd (the Wi-Fi devices) there instead, for this one command.
+    cmd=("$PLUMESIGN" sign --apple-id -u "$1" --register-and-install \
+      --output-provision "$prov" --udid "$DEVICE_UDID" -p "$IPA_PATH")
+    [[ "${PLUME_MUXNS:-1}" == 0 ]] || cmd=(python3 -m resigner.muxns -- "${cmd[@]}")
   else
     cmd=("$PLUMESIGN" sign-rsd --apple-id -u "$1" --register-and-install --output-provision "$prov" \
       --ip "$TV_IP" --port "$TV_PORT" --udid "$DEVICE_UDID" -p "$IPA_PATH")
